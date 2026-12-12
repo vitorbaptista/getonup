@@ -3,7 +3,7 @@ import { basename } from "node:path";
 import { spawn } from "node:child_process";
 import { loadConfig, saveProfile, listProfiles, activeProfileName, resolveAccess, type Profile } from "./config.js";
 import * as api from "./api.js";
-import { parseArgs, type Args } from "./args.js";
+import { parseArgs, splitTags, type Args } from "./args.js";
 import { walkDir, resolveIndex, promoteIndex } from "./files.js";
 import { detectType, wrapToHtml, type ArtifactType } from "./wrap.js";
 import { describeHtml } from "./describe.js";
@@ -112,7 +112,7 @@ async function cmdDeploy(args: Args): Promise<void> {
   const access = resolveAccess(cfg);
 
   const target = args._[0];
-  if (!target) err("usage: getonup deploy <file|dir|->  [--name <title>] [--id <slug>] [--index-file <file>] [--type html|react|vue|js|markdown|static] [--no-wrap] [--open] [--json]");
+  if (!target) err("usage: getonup deploy <file|dir|->  [--name <title>] [--tag <a,b>] [--id <slug>] [--index-file <file>] [--type html|react|vue|js|markdown|static] [--no-wrap] [--open] [--json]");
   // For a folder, pick which HTML becomes the served index (bare `--index-file` -> true, ignored).
   const indexFile = typeof args.flags["index-file"] === "string" ? (args.flags["index-file"] as string) : undefined;
 
@@ -121,6 +121,10 @@ async function cmdDeploy(args: Args): Promise<void> {
   const noWrap = args.flags["no-wrap"] === true || args.flags.wrap === false;
   const tailwind = args.flags["no-tailwind"] === true ? false : true;
   let title = (args.flags.name as string) || undefined;
+  // --tag (alias --tags) takes a comma-separated list; the server normalizes case and duplicates.
+  const tagFlag = args.flags.tag ?? args.flags.tags;
+  if (tagFlag === true) err("--tag needs a value, e.g. --tag reports,2026");
+  const tags = typeof tagFlag === "string" ? splitTags(tagFlag) : undefined;
   // --id (alias --slug) redeploys to a stable URL, overwriting whatever is there. Validate the
   // same way the server does, so a bad slug fails fast instead of after a round-trip.
   const id = (args.flags.id as string) || (args.flags.slug as string) || undefined;
@@ -180,7 +184,7 @@ async function cmdDeploy(args: Args): Promise<void> {
 
   let result: api.DeployResult;
   try {
-    result = await api.deploy(url, token, { id, deployed_by: user, title: title || null, description, type, files }, access);
+    result = await api.deploy(url, token, { id, deployed_by: user, title: title || null, description, tags, type, files }, access);
   } catch (e) {
     const ae = e as api.ApiError;
     if (ae.status === 401) {
@@ -238,8 +242,9 @@ async function cmdList(args: Args): Promise<void> {
   for (const d of deploys) {
     const when = (d.created_at || "").replace("T", " ").replace(/\..*/, "");
     const deployedBy = d.deployed_by || "unknown";
+    const tags = d.tags?.length ? `  ${c.dim(`[${d.tags.join(", ")}]`)}` : "";
     process.stdout.write(
-      `${c.cyan(d.id.padEnd(10))} ${c.dim((d.type || "static").padEnd(7))} ${c.dim(when)} ${c.dim(`by ${deployedBy}`)}  ${d.title || ""}\n` +
+      `${c.cyan(d.id.padEnd(10))} ${c.dim((d.type || "static").padEnd(7))} ${c.dim(when)} ${c.dim(`by ${deployedBy}`)}  ${d.title || ""}${tags}\n` +
         `  ${url.replace(/\/+$/, "")}/s/${d.id}\n`,
     );
   }
@@ -303,7 +308,7 @@ function help(): void {
 ${c.bold("Usage")}
   getonup login --url <server> --token <token> --user <name>   [--profile <name>] [--default]
                                 [--access-client-id <id>] [--access-client-secret <secret>]   ${c.dim("# behind Cloudflare Access")}
-  getonup deploy <file|dir|->   [--name <title>] [--id <slug>] [--index-file <file>] [--type html|react|vue|js|markdown|static]
+  getonup deploy <file|dir|->   [--name <title>] [--tag <a,b>] [--id <slug>] [--index-file <file>] [--type html|react|vue|js|markdown|static]
                                 [--no-wrap] [--no-tailwind] [--open] [--json] [--quiet] [--profile <name>]
   getonup serve <file|dir|->    [--port N] [--host H] [--open] [--watch] [--index-file <file>] [--no-wrap]   ${c.dim("# local preview, no deploy")}
   getonup list                  [--profile <name>]
@@ -317,6 +322,7 @@ ${c.bold("Examples")}
   getonup deploy index.html
   getonup deploy counter.tsx --open
   getonup deploy app.tsx --id my-app   ${c.dim("# redeploy to the same /s/my-app URL")}
+  getonup deploy report.html --tag reports,2026   ${c.dim("# tags become filters on the homepage")}
   cat art.html | getonup deploy - --name demo
   getonup deploy ./dist            ${c.dim("# a built static site (uses index.html, else the only HTML file)")}
   getonup deploy ./site --index-file home.html   ${c.dim("# pick the homepage when a folder has several HTML files")}

@@ -24,6 +24,14 @@
       .lede code { background:#1a1e24; border:1px solid var(--line); border-radius:6px; padding:1px 6px; font-size:.9em; color:#cfd3da; }
       .total { color:var(--faint); font-size:13px; margin-top:14px; }
 
+      .tags { display:flex; flex-wrap:wrap; gap:8px; margin-top:18px; }
+      .tag { font:inherit; font-size:12.5px; color:var(--muted); background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:3px 11px; cursor:pointer; }
+      .tag:hover { color:var(--ink); border-color:var(--violet); }
+      .tag[aria-pressed="true"] { color:var(--ink); background:rgba(124,92,255,.12); border-color:var(--violet); }
+      .tag .n { color:var(--faint); margin-left:5px; }
+      .row .tagline { grid-column:1 / -1; grid-row:3; display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+      .row .tagline .tag { font-size:11.5px; padding:1px 9px; }
+
       .month { display:flex; align-items:baseline; gap:12px; margin:46px 0 8px; }
       .month h2 { font-size:14px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); margin:0; }
       .month .rule { flex:1; height:1px; background:var(--line); }
@@ -54,6 +62,7 @@
       <p class="lede">Every artifact deployed to this instance, newest first. Publish your own with
         <code>getonup deploy &lt;file&gt;</code> — it lands here automatically.</p>
       <p class="total mono" id="total"></p>
+      <nav class="tags" id="tags" aria-label="Filter by tag" hidden></nav>
 
       <div id="app"><p class="note" id="status">Loading…</p></div>
 
@@ -67,6 +76,37 @@
       const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
       const SHORT  = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
       const ID_RE = /^[a-z0-9-]+$/;
+
+      // --- tag filter: one active tag at a time, mirrored in ?tag= so a filtered view is linkable.
+      let allDeploys = [];
+      let activeTag = new URLSearchParams(location.search).get("tag") || "";
+      const tagsOf = (d) => (Array.isArray(d.tags) ? d.tags.filter((t) => typeof t === "string" && t) : []);
+      function setTag(tag) {
+        activeTag = tag === activeTag ? "" : tag; // clicking the active tag clears it
+        const u = new URL(location.href);
+        if (activeTag) u.searchParams.set("tag", activeTag); else u.searchParams.delete("tag");
+        history.replaceState(null, "", u);
+        render(allDeploys);
+      }
+      function tagButton(tag, count) {
+        const b = el("button", "tag", tag || "all");
+        b.type = "button";
+        b.setAttribute("aria-pressed", String(tag === activeTag));
+        if (count != null) b.append(el("span", "n", String(count)));
+        b.addEventListener("click", () => setTag(tag));
+        return b;
+      }
+      function renderTagBar(deploys) {
+        const counts = new Map();
+        for (const d of deploys) for (const t of tagsOf(d)) counts.set(t, (counts.get(t) || 0) + 1);
+        const nav = document.getElementById("tags");
+        nav.textContent = "";
+        nav.hidden = counts.size === 0 && !activeTag;
+        if (nav.hidden) return;
+        nav.append(tagButton("", deploys.length));
+        const sorted = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+        for (const [t, n] of sorted) nav.append(tagButton(t, n));
+      }
 
       function fmtBytes(n) {
         if (typeof n !== "number" || !isFinite(n) || n < 0) return "";
@@ -90,12 +130,20 @@
         return n;
       }
 
-      function render(deploys) {
+      function render(all) {
+        renderTagBar(all);
+        const deploys = activeTag ? all.filter((d) => tagsOf(d).includes(activeTag)) : all;
         const app = document.getElementById("app");
         app.textContent = "";
-        document.getElementById("total").textContent =
-          deploys.length + (deploys.length === 1 ? " artifact" : " artifacts");
+        const noun = (n) => n + (n === 1 ? " artifact" : " artifacts");
+        document.getElementById("total").textContent = activeTag
+          ? deploys.length + " of " + noun(all.length) + " tagged “" + activeTag + "”"
+          : noun(all.length);
 
+        if (activeTag && !deploys.length) {
+          app.append(el("p", "note", "Nothing tagged “" + activeTag + "”."));
+          return;
+        }
         if (!deploys.length) {
           const p = el("p", "note");
           p.append("Nothing deployed yet. Publish one with ");
@@ -160,6 +208,13 @@
 
         const desc = (d.description || "").trim();
         li.append(el("p", "d" + (desc ? "" : " synth"), desc || synth(d)));
+
+        const tags = tagsOf(d);
+        if (tags.length) {
+          const line = el("div", "tagline");
+          for (const t of tags) line.append(tagButton(t));
+          li.append(line);
+        }
         return li;
       }
 
@@ -169,7 +224,8 @@
           // The running server's version, from the same response (no extra request).
           const v = data && typeof data.version === "string" ? data.version.trim() : "";
           if (v) document.getElementById("version").textContent = " v" + v;
-          render(Array.isArray(data && data.deploys) ? data.deploys : []);
+          allDeploys = Array.isArray(data && data.deploys) ? data.deploys : [];
+          render(allDeploys);
         })
         .catch(() => {
           document.getElementById("app").innerHTML =

@@ -144,6 +144,26 @@ test("a deploy with no description surfaces description: null on the index", asy
   assert.equal(deploys.find((d) => d.id === id)?.description, null);
 });
 
+test("tags are normalized on deploy and exposed on the public index", async () => {
+  const r = await deploy({
+    title: "Tagged",
+    type: "html",
+    tags: ["  Reports ", "reports", "Saúde   Pública", 42, "", "x".repeat(40)],
+    files: [file("index.html", "<p>x</p>")],
+  });
+  assert.equal(r.status, 201);
+  const { id } = (await r.json()) as { id: string };
+  const { deploys } = (await (await fetch(`${base}/api/index`)).json()) as { deploys: any[] };
+  assert.deepEqual(deploys.find((d) => d.id === id)?.tags, ["reports", "saúde pública", "x".repeat(32)]);
+});
+
+test("a deploy without tags surfaces tags: [] on the index", async () => {
+  const r = await deploy({ title: "Untagged", type: "html", files: [file("index.html", "<p>x</p>")] });
+  const { id } = (await r.json()) as { id: string };
+  const { deploys } = (await (await fetch(`${base}/api/index`)).json()) as { deploys: any[] };
+  assert.deepEqual(deploys.find((d) => d.id === id)?.tags, []);
+});
+
 test("/api/index carries the server version, matching /api/health, for the footer", async () => {
   const { version } = (await (await fetch(`${base}/api/index`)).json()) as { version: string };
   const health = (await (await fetch(`${base}/api/health`)).json()) as { version: string };
