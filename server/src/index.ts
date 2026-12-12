@@ -166,6 +166,23 @@ function validSlug(s: string): boolean {
   return /^[a-z0-9][a-z0-9-]{1,63}$/.test(s);
 }
 
+const MAX_TAGS = 10;
+const MAX_TAG_LENGTH = 32;
+
+/** Normalize caller-supplied tags: strings only, trimmed, lowercased, inner whitespace collapsed,
+ *  capped in length, de-duplicated, at most MAX_TAGS. Anything else is dropped (lenient, like title). */
+function normalizeTags(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const out: string[] = [];
+  for (const t of input) {
+    if (typeof t !== "string") continue;
+    const tag = t.trim().toLowerCase().replace(/\s+/g, " ").slice(0, MAX_TAG_LENGTH).trim();
+    if (tag && !out.includes(tag)) out.push(tag);
+    if (out.length === MAX_TAGS) break;
+  }
+  return out;
+}
+
 /** All object keys under a prefix (paginated, so it isn't capped at 1000). */
 async function listKeys(env: Env, prefix: string): Promise<string[]> {
   const keys: string[] = [];
@@ -194,7 +211,7 @@ async function handleDeploy(req: Request, env: Env): Promise<Response> {
   // chunked requests carry no content-length and skip this — the per-file loop below is the hard cap.
   if (declared && declared > maxBytes * 2) return json({ error: "payload too large" }, 413);
 
-  let body: { id?: string; deployed_by?: unknown; title?: string; description?: string; type?: string; files?: UploadFile[] };
+  let body: { id?: string; deployed_by?: unknown; title?: string; description?: string; tags?: unknown; type?: string; files?: UploadFile[] };
   try {
     body = (await req.json()) as typeof body;
   } catch {
@@ -257,6 +274,8 @@ async function handleDeploy(req: Request, env: Env): Promise<Response> {
     // An auto-generated one-line summary the CLI derives from the artifact (see cli/src/describe.ts).
     // Surfaced on the public index; absent for older deploys, which the page falls back to synthesizing.
     description: (String(body.description ?? "").trim().slice(0, 200)) || null,
+    // Free-form labels the homepage filters by (see `getonup deploy --tag`).
+    tags: normalizeTags(body.tags),
     type: String(body.type ?? "static"),
     files: normalized.map((f) => f.path),
     bytes: total,
@@ -402,6 +421,8 @@ async function handleIndex(env: Env): Promise<Response> {
     ...(typeof m?.deployed_by === "string" ? { deployed_by: m.deployed_by } : {}),
     title: m?.title ?? null,
     description: m?.description ?? null,
+    // Older deploys predate tags; always expose an array so the page needn't special-case them.
+    tags: Array.isArray(m?.tags) ? m.tags.filter((t: unknown) => typeof t === "string") : [],
     type: m?.type ?? "static",
     created_at: m?.created_at ?? null,
     bytes: typeof m?.bytes === "number" ? m.bytes : null,

@@ -44,6 +44,7 @@ Publish an artifact to a live URL.
 | Flag | Effect |
 |---|---|
 | `--name <title>` | a human title for the deploy |
+| `--tag <a,b>` | comma-separated tags (alias `--tags`); the homepage lets visitors filter by them. Lowercased, de-duplicated, at most 10 of up to 32 chars each |
 | `--id <slug>` (alias `--slug`) | redeploy to a **stable URL** `/s/<slug>`, overwriting whatever is there. 2–64 chars, `a–z 0–9 -`, starts alphanumeric. Without it, each deploy mints a fresh id. |
 | `--index-file <file>` | for a folder, which HTML file (inside the folder; a subdirectory path is allowed) to serve as the homepage — disambiguates when several exist, and overrides an existing `index.html` (e.g. `--index-file home.html`) |
 | `--type html\|react\|vue\|js\|markdown\|static` | override type detection |

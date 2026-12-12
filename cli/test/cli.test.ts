@@ -144,6 +144,34 @@ test("`deploy` sends the resolved user as deployed_by", async () => {
     });
     assert.equal(result.code, 0, result.stderr);
     assert.equal(body.deployed_by, "Environment User");
+    assert.equal("tags" in body, false, "no --tag means no tags field");
+  } finally {
+    server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("`deploy --tag` sends the comma-separated tags", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "getonup-cli-"));
+  const artifact = join(dir, "index.html");
+  await writeFile(artifact, "<h1>Hello</h1>");
+  let body: any;
+  const server = createServer(async (req, res) => {
+    for await (const chunk of req) body = (body || "") + chunk;
+    body = JSON.parse(body);
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ id: "test-id", url: "https://live.example/s/test-id", files: ["index.html"], bytes: 14 }));
+  });
+  try {
+    const url = await listen(server);
+    const result = await runCli(["deploy", artifact, "--tag", "reports, 2026", "--json"], {
+      GETONUP_CONFIG_DIR: dir,
+      GETONUP_URL: url,
+      GETONUP_TOKEN: "tok",
+      GETONUP_USER: "Environment User",
+    });
+    assert.equal(result.code, 0, result.stderr);
+    assert.deepEqual(body.tags, ["reports", "2026"]);
   } finally {
     server.close();
     await rm(dir, { recursive: true, force: true });

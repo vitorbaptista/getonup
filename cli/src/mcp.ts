@@ -105,6 +105,7 @@ const TOOLS = [
         path: { type: "string", description: "Path to a file or a built static folder (serves index.html, or the sole HTML file, or the one named by `index_file`). Use this OR content." },
         type: { type: "string", enum: ["html", "react", "vue", "js", "static"], description: "Override auto-detection." },
         name: { type: "string", description: "A human title for the deploy." },
+        tags: { type: "array", items: { type: "string" }, description: "Labels for the deploy; the homepage lets visitors filter by them." },
         no_wrap: { type: "boolean", description: "Host the source verbatim instead of auto-wrapping." },
         index_file: { type: "string", description: "For a folder, which HTML file (inside the folder; a subdirectory path is allowed) to serve as the homepage — disambiguates when several exist, and overrides an existing index.html. Ignored for files and content." },
       },
@@ -144,7 +145,8 @@ async function callTool(name: string, args: any): Promise<{ content: { type: str
     const { files, type, title } = await collect(args || {});
     const entry = files.find((f) => f.path === "index.html");
     const description = entry && entry.encoding === "utf8" ? describeHtml(entry.content, title) : undefined;
-    const r = await api.deploy(url, token, { deployed_by: user, title, type, files, description }, access);
+    const tags = Array.isArray(args?.tags) ? args.tags.filter((t: unknown): t is string => typeof t === "string") : undefined;
+    const r = await api.deploy(url, token, { deployed_by: user, title, type, files, description, tags }, access);
     return toolResult(`Deployed. Live URL: ${r.url}\nid: ${r.id} · files: ${r.files.length} · ${r.bytes} bytes`);
   }
   const access = resolveAccess(cfg);
@@ -152,7 +154,7 @@ async function callTool(name: string, args: any): Promise<{ content: { type: str
     const { deploys } = await api.list(url, token, access);
     if (!deploys.length) return toolResult("No deploys yet.");
     return toolResult(
-      deploys.map((d: any) => `${d.id}  ${d.type || "static"}  by ${d.deployed_by || "unknown"}  ${d.title || ""}  →  ${url.replace(/\/+$/, "")}/s/${d.id}`).join("\n"),
+      deploys.map((d: any) => `${d.id}  ${d.type || "static"}  by ${d.deployed_by || "unknown"}  ${d.title || ""}${d.tags?.length ? `  [${d.tags.join(", ")}]` : ""}  →  ${url.replace(/\/+$/, "")}/s/${d.id}`).join("\n"),
     );
   }
   if (name === "remove_deploy") {

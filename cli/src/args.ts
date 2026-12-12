@@ -25,3 +25,8 @@ export function parseArgs(argv: string[]): Args {
   }
   return { _, flags };
 }
+
+/** Split a comma-separated `--tag` value into trimmed, non-empty tags. */
+export function splitTags(value: string): string[] {
+  return value.split(",").map((t) => t.trim()).filter(Boolean);
+}

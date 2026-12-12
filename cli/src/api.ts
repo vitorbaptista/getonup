@@ -11,6 +11,8 @@ export interface DeployBody {
   title?: string | null;
   /** Auto-generated one-line summary (see cli/src/describe.ts); omitted when none was derived. */
   description?: string | null;
+  /** Labels the homepage filters by (`--tag a,b`); the server lowercases and de-duplicates them. */
+  tags?: string[];
   type?: string;
   files: DeployFile[];
 }
@@ -27,6 +29,7 @@ export interface Deployment {
   deployed_by?: string;
   title?: string | null;
   description?: string | null;
+  tags?: string[];
   type?: string;
   files?: string[];
   bytes?: number | null;
